@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-ssl-certificate` will be documented in this file.
 
+## 1.1.1 - 2026-11-30
+
+- Update dependencies to their latest stable versions.
+- Preserve lowercase hashes and fingerprints with the updated digest crates.
+
 ## 1.1.0 - 2026-11-30
 
 - Add `Downloader::with_ca_path` for subject-hashed CA directories, optionally combined with a CA bundle. Pass `None` to clear the directory.
