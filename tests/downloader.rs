@@ -1,6 +1,7 @@
 //! Real TLS handshakes over loopback; no public network dependencies.
 
 use std::{
+    fs,
     io::{Read, Write},
     net::{SocketAddr, TcpListener},
     sync::Arc,
@@ -11,7 +12,7 @@ use std::{
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use rustls::{ServerConfig, ServerConnection, pki_types::PrivatePkcs8KeyDer};
 use spatie_ssl_certificate::{Downloader, Error, SocketOptions, SslCertificate};
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempDir};
 use time::OffsetDateTime;
 
 struct TestServer {
@@ -158,6 +159,159 @@ fn default_download_rejects_a_private_untrusted_ca() {
 }
 
 #[test]
+fn verifies_a_chain_using_only_a_hashed_ca_directory() {
+    let server = server(10, -1, false, false, false);
+    let directory = TempDir::new().unwrap();
+    // OpenSSL subject hash of CN=Test root. Copies also work without symlink privileges.
+    fs::copy(server.ca.path(), directory.path().join("2faabc7f.0")).unwrap();
+    fs::write(directory.path().join("README"), "not a certificate").unwrap();
+    let result = Downloader::new()
+        .with_ca_path(directory.path().to_owned())
+        .for_host(&server.address.to_string());
+    server.handle.join().unwrap();
+    assert_eq!(result.unwrap().as_der(), server.leaf);
+}
+
+#[test]
+fn combines_ca_file_and_directory_with_the_root_in_either_source() {
+    for root_in_directory in [true, false] {
+        let server = server(10, -1, false, false, false);
+        let directory = TempDir::new().unwrap();
+        let unrelated = "tests/fixtures/gtsRootR4.pem";
+        let (file, hashed) = if root_in_directory {
+            (std::path::Path::new(unrelated), server.ca.path())
+        } else {
+            (server.ca.path(), std::path::Path::new(unrelated))
+        };
+        let hash_name = if root_in_directory {
+            "2faabc7f.0"
+        } else {
+            "a3418fda.0"
+        };
+        fs::copy(hashed, directory.path().join(hash_name)).unwrap();
+        let result = Downloader::new()
+            .with_ca_file(file)
+            .with_ca_path(Some(directory.path().to_owned()))
+            .for_host(&server.address.to_string());
+        server.handle.join().unwrap();
+        assert_eq!(result.unwrap().as_der(), server.leaf);
+    }
+}
+
+#[test]
+fn ca_directory_does_not_disable_chain_name_or_expiry_verification() {
+    for (end, host) in [(10, "wrong.test"), (-1, "spatie.test"), (10, "spatie.test")] {
+        let server = server(end, -10, false, false, false);
+        let directory = TempDir::new().unwrap();
+        let root = if host == "spatie.test" && end > 0 {
+            std::path::Path::new("tests/fixtures/gtsRootR4.pem")
+        } else {
+            server.ca.path()
+        };
+        fs::copy(root, directory.path().join("2faabc7f.0")).unwrap();
+        let result = Downloader::new()
+            .with_ca_path(directory.path().to_owned())
+            .using_port(server.address.port())
+            .from_ip_address("127.0.0.1")
+            .unwrap()
+            .for_host(host);
+        server.handle.join().unwrap();
+        let error = result.unwrap_err();
+        match (end, host) {
+            (-1, _) => assert!(matches!(
+                certificate_error(&error),
+                rustls::CertificateError::Expired | rustls::CertificateError::ExpiredContext { .. }
+            )),
+            (_, "wrong.test") => assert!(matches!(
+                certificate_error(&error),
+                rustls::CertificateError::NotValidForName
+                    | rustls::CertificateError::NotValidForNameContext { .. }
+            )),
+            _ => assert!(matches!(
+                certificate_error(&error),
+                rustls::CertificateError::UnknownIssuer
+            )),
+        }
+    }
+}
+
+#[test]
+fn clearing_ca_directory_restores_default_trust_and_preserves_ca_file() {
+    let first = server(10, -1, false, false, false);
+    let result = Downloader::new()
+        .with_ca_path(std::path::PathBuf::from("missing-directory"))
+        .with_ca_path(None)
+        .for_host(&first.address.to_string());
+    first.handle.join().unwrap();
+    assert!(matches!(
+        certificate_error(&result.unwrap_err()),
+        rustls::CertificateError::UnknownIssuer
+    ));
+
+    let server = server(10, -1, false, false, false);
+    let result = downloader(&server)
+        .with_ca_path(std::path::PathBuf::from("missing-directory"))
+        .with_ca_path(None)
+        .for_host("spatie.test");
+    server.handle.join().unwrap();
+    assert_eq!(result.unwrap().as_der(), server.leaf);
+}
+
+#[test]
+fn invalid_ca_directories_fail_without_falling_back_to_system_roots() {
+    assert!(matches!(
+        Downloader::new()
+            .with_ca_path(std::path::PathBuf::from("missing-directory"))
+            .for_host("spatie.test"),
+        Err(Error::Io(_))
+    ));
+    let directory = TempDir::new().unwrap();
+    for name in [
+        "root.pem",
+        "2faabc7f",
+        "2faabc7f.",
+        "2faabc7f.crl",
+        "2faabc7g.0",
+        "2faabc7f.0.bak",
+    ] {
+        fs::copy("tests/fixtures/gtsRootR4.pem", directory.path().join(name)).unwrap();
+    }
+    assert!(matches!(
+        Downloader::new()
+            .with_ca_path(directory.path().to_owned())
+            .for_host("spatie.test"),
+        Err(Error::NoTrustedRoots(_))
+    ));
+    fs::write(directory.path().join("2faabc7f.0"), "not a certificate").unwrap();
+    assert!(matches!(
+        Downloader::new()
+            .with_ca_path(directory.path().to_owned())
+            .for_host("spatie.test"),
+        Err(Error::Pem(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn reads_rehash_symlinks_and_subject_hash_collisions() {
+    let server = server(10, -1, false, false, false);
+    let directory = TempDir::new().unwrap();
+    let mut params = CertificateParams::default();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params
+        .distinguished_name
+        .push(DnType::CommonName, "Test root");
+    let unrelated = params.self_signed(&KeyPair::generate().unwrap()).unwrap();
+    fs::write(directory.path().join("2faabc7f.0"), unrelated.pem()).unwrap();
+    std::os::unix::fs::symlink(server.ca.path(), directory.path().join("2faabc7f.1")).unwrap();
+    let result = Downloader::new()
+        .with_ca_path(directory.path().to_owned())
+        .for_host(&server.address.to_string());
+    server.handle.join().unwrap();
+    assert_eq!(result.unwrap().as_der(), server.leaf);
+}
+
+#[test]
 fn chain_downloads_are_leaf_first_and_unique() {
     let server = server(10, -1, true, false, false);
     let certificates = downloader(&server)
@@ -220,6 +374,7 @@ fn disabling_chain_verification_keeps_name_verification_enabled() {
         .using_port(second.address.port())
         .from_ip_address("127.0.0.1")
         .unwrap()
+        .with_ca_path(std::path::PathBuf::from("missing-directory"))
         .with_verify_peer(false)
         .for_host("spatie.test")
         .unwrap();

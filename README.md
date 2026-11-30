@@ -75,6 +75,21 @@ See the [usage guide](docs/usage.md) for ports, IP addresses, certificate proper
 
 Downloads verify the certificate chain and host name against the system CA bundle by default. `is_valid` checks dates and optional domain coverage only; it does not establish trust for a certificate loaded from a file or string.
 
+To use a subject-hashed CA directory prepared with `openssl rehash`:
+
+```rust,no_run
+# use spatie_ssl_certificate::SslCertificate;
+use std::path::PathBuf;
+# fn main() -> Result<(), spatie_ssl_certificate::Error> {
+let certificate = SslCertificate::download()
+    .with_ca_path(PathBuf::from("/path/to/certs"))
+    .for_host("spatie.be")?;
+# Ok(())
+# }
+```
+
+You can combine this with `with_ca_file`. Both sources are trusted instead of system roots. `with_ca_path(None)` clears the directory and leaves other settings unchanged. rustls loads the hashed files eagerly, rather than using OpenSSL's lazy lookup. See the [CA directory guide](docs/downloading-certificates.md#using-a-hashed-ca-directory) for details.
+
 ## Testing
 
 ```sh

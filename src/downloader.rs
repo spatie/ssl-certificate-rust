@@ -50,6 +50,7 @@ pub struct Downloader {
     verify_peer: bool,
     verify_peer_name: bool,
     ca_file: Option<PathBuf>,
+    ca_path: Option<PathBuf>,
     socket_options: SocketOptions,
 }
 
@@ -64,6 +65,7 @@ impl Default for Downloader {
             verify_peer: true,
             verify_peer_name: true,
             ca_file: None,
+            ca_path: None,
             socket_options: SocketOptions::default(),
         }
     }
@@ -113,9 +115,21 @@ impl Downloader {
         self
     }
 
-    /// Replaces system roots with the certificates in a PEM CA bundle.
+    /// Uses a PEM CA bundle instead of system roots, alongside any CA directory.
     pub fn with_ca_file(mut self, path: impl AsRef<Path>) -> Self {
         self.ca_file = Some(path.as_ref().to_owned());
+        self
+    }
+
+    /// Uses a subject-hashed CA directory instead of system roots, alongside any CA bundle.
+    ///
+    /// Prepare PEM certificates with `openssl rehash` or `c_rehash`. Files named
+    /// `<8 hex digits>.<number>` (including symlinks) are loaded; other entries
+    /// are ignored. Unlike OpenSSL, rustls loads these roots eagerly.
+    /// Pass a [`PathBuf`] or `Some(PathBuf)` to set it, or `None` to clear it.
+    /// An unreadable directory or malformed hashed certificate fails when downloading.
+    pub fn with_ca_path(mut self, path: impl Into<Option<PathBuf>>) -> Self {
+        self.ca_path = path.into();
         self
     }
 
@@ -268,7 +282,27 @@ impl Downloader {
                 for certificate in CertificateDer::pem_slice_iter(&pem) {
                     roots.add(certificate?)?;
                 }
-            } else {
+            }
+            if let Some(path) = &self.ca_path {
+                for entry in fs::read_dir(path)? {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    let Some((hash, index)) = name.to_str().and_then(|name| name.split_once('.'))
+                    else {
+                        continue;
+                    };
+                    if hash.len() != 8
+                        || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        || index.is_empty()
+                        || !index.bytes().all(|byte| byte.is_ascii_digit())
+                    {
+                        continue;
+                    }
+                    let pem = fs::read(entry.path())?;
+                    roots.add(CertificateDer::from_pem_slice(&pem)?)?;
+                }
+            }
+            if self.ca_file.is_none() && self.ca_path.is_none() {
                 let native = rustls_native_certs::load_native_certs();
                 roots.add_parsable_certificates(native.certs);
                 if roots.is_empty() {
@@ -276,7 +310,7 @@ impl Downloader {
                 }
             }
             if roots.is_empty() {
-                return Err(Error::NoTrustedRoots("empty CA bundle".to_owned()));
+                return Err(Error::NoTrustedRoots("empty CA trust store".to_owned()));
             }
         }
         let provider = Arc::new(ring::default_provider());

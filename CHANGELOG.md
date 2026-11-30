@@ -2,6 +2,10 @@
 
 All notable changes to `spatie-ssl-certificate` will be documented in this file.
 
+## 1.1.0 - 2026-11-30
+
+- Add `Downloader::with_ca_path` for subject-hashed CA directories, optionally combined with a CA bundle. Pass `None` to clear the directory.
+
 ## 1.0.0 - 2026-11-24
 
 - Download leaf certificates and peer-supplied chains with TLS verification enabled by default.
