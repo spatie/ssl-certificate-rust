@@ -335,7 +335,7 @@ impl SslCertificate {
     /// Returns an MD5 identifier of the metadata JSON, not a security digest.
     #[must_use]
     pub fn hash(&self) -> String {
-        format!("{:x}", Md5::digest(self.raw_certificate_fields_json()))
+        hex(&Md5::digest(self.raw_certificate_fields_json()))
     }
 
     /// Returns the issuer common name, or an empty string when absent.
@@ -377,13 +377,13 @@ impl SslCertificate {
     /// Returns the lowercase, unseparated SHA-1 fingerprint. Not for authentication.
     #[must_use]
     pub fn fingerprint(&self) -> String {
-        format!("{:x}", Sha1::digest(&self.der))
+        hex(&Sha1::digest(&self.der))
     }
 
     /// Returns the lowercase, unseparated SHA-256 fingerprint.
     #[must_use]
     pub fn fingerprint_sha256(&self) -> String {
-        format!("{:x}", Sha256::digest(&self.der))
+        hex(&Sha256::digest(&self.der))
     }
 
     /// Returns subject alternative names in certificate order.
@@ -594,6 +594,19 @@ impl fmt::Display for SslCertificate {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.raw_certificate_fields_json())
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    bytes
+        .iter()
+        .flat_map(|byte| {
+            [
+                DIGITS[(byte >> 4) as usize] as char,
+                DIGITS[(byte & 15) as usize] as char,
+            ]
+        })
+        .collect()
 }
 
 fn first_attribute<'a>(name: &'a BTreeMap<String, Vec<String>>, oid: &str) -> &'a str {
