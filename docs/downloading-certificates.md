@@ -40,7 +40,38 @@ SslCertificate::download()
 # }
 ```
 
-This replaces the system roots. An unreadable, empty or malformed CA bundle fails instead of silently disabling verification. The downloader does not fetch missing intermediates or check revocation through OCSP or CRLs.
+This replaces the system roots. An unreadable or malformed CA bundle fails instead of silently disabling verification. An empty combined trust store also fails. The downloader does not fetch missing intermediates or check revocation through OCSP or CRLs.
+
+## Using a hashed CA directory
+
+Use `with_ca_path` to load trusted root certificates from a directory prepared with `openssl rehash /path/to/certs` or `c_rehash`. Pass an owned `PathBuf` or `Some(PathBuf)`:
+
+```rust,no_run
+# use spatie_ssl_certificate::SslCertificate;
+use std::path::PathBuf;
+# fn main() -> Result<(), spatie_ssl_certificate::Error> {
+SslCertificate::download()
+    .with_ca_path(PathBuf::from("/path/to/certs"))
+    .for_host("spatie.be")?;
+# Ok(())
+# }
+```
+
+Only PEM files named `<8 hex digits>.<number>`, such as `a3418fda.0`, are loaded. Symlinks created by `openssl rehash` are supported, as are ordinary files with those names. Other entries are ignored. rustls loads all matching certificates eagerly; it does not perform OpenSSL's lazy hash lookup. An unreadable directory, unreadable matching file, malformed certificate or empty combined trust store returns an error.
+
+You can combine `with_ca_file` and `with_ca_path`. Both sources are trusted, so the root can be in either. Setting either option replaces system roots, consistent with `with_ca_file` alone. If neither is set, system trust is unchanged.
+
+Pass `None` to clear a previously selected directory without changing a CA file:
+
+```rust
+# use spatie_ssl_certificate::Downloader;
+use std::path::PathBuf;
+
+let downloader = Downloader::new()
+    .with_ca_path(PathBuf::from("/path/to/certs"))
+    .with_ca_path(None);
+# let _ = downloader;
+```
 
 ## Downloading the full chain
 
