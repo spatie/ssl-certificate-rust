@@ -5,40 +5,28 @@
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/spatie/ssl-certificate-rust/blob/main/LICENSE.md)
 [![Total downloads](https://img.shields.io/crates/d/spatie-ssl-certificate.svg?style=flat-square)](https://crates.io/crates/spatie-ssl-certificate)
 
-The class provided by this package makes it incredibly easy to query the properties on an SSL certificate. We have three options for fetching a certificate. Here's an example:
+Read X.509 certificate metadata from a file, a PEM string, DER bytes, or a TLS server.
 
-```rust,no_run
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let path_to_certificate_file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/spatieCertificate.pem");
-# let certificate_data = std::fs::read_to_string(path_to_certificate_file)?;
+- Inspect names, validity dates, key algorithms, and fingerprints.
+- Check domain coverage and validity at an explicit time.
+- Download a leaf certificate or peer-supplied chain with verification enabled by default.
+- Store certificates with Serde without trusting cached metadata on reload.
+
+```rust
+# fn main() -> Result<(), spatie_ssl_certificate::Error> {
+# let certificate_data = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/documentation.pem"));
 use spatie_ssl_certificate::SslCertificate;
 
-// fetch the certificate using a URL
-let certificate = SslCertificate::create_for_host_name("spatie.be")?;
+let certificate = SslCertificate::create_from_string(certificate_data)?;
 
-// or from a certificate file
-let certificate = SslCertificate::create_from_file(path_to_certificate_file)?;
-
-// or from a string
-let certificate = SslCertificate::create_from_string(&certificate_data)?;
-
-certificate.is_valid(None); // returns true if the certificate is currently valid
-
-certificate.expiration_date(); // returns an OffsetDateTime
-certificate.valid_from_date(); // returns an OffsetDateTime
-
-certificate.days_until_expiration_date(); // returns the days between today and expiration_date
-certificate.lifespan_in_days(); // returns the days between valid_from_date and expiration_date
-
-certificate.issuer(); // returns "Let's Encrypt Authority X3"
-certificate.organization(); // returns the organization name when available
-certificate.subject_organization(); // returns the subject organization name when available
-certificate.public_key_algorithm(); // returns the public key algorithm
-certificate.public_key_size(); // returns the public key size
-certificate.signature_algorithm(); // returns the signature algorithm
+assert_eq!(certificate.domain(), "spatie.be");
+assert!(certificate.applies_to_url("https://www.spatie.be"));
+println!("Expires at {}", certificate.expiration_date());
 # Ok(())
 # }
 ```
+
+This example uses a synthetic certificate with sample names, not a trusted certificate issued to Spatie. Loading a certificate only parses it; it does not verify its chain of trust.
 
 This is the Rust version of [spatie/ssl-certificate](https://github.com/spatie/ssl-certificate). It uses rustls for TLS and x509-parser for certificate metadata.
 
@@ -71,7 +59,11 @@ let certificate = SslCertificate::create_for_host_name("spatie.be")?;
 # }
 ```
 
-See the [usage guide](docs/usage.md) for ports, IP addresses, certificate properties and validity checks, and [downloading certificates](docs/downloading-certificates.md) for chain downloads and TLS options. The [v1 documentation](https://spatie.be/docs/ssl-certificate-rust/v1/introduction) follows the PHP package's examples.
+Read the guides for:
+
+- [Certificate properties and validity checks](docs/usage.md).
+- [Chain downloads, custom trust stores, and TLS options](docs/downloading-certificates.md).
+- [All v1 documentation](https://spatie.be/docs/ssl-certificate-rust/v1/introduction).
 
 Downloads verify the certificate chain and host name against the system CA bundle by default. `is_valid` checks dates and optional domain coverage only; it does not establish trust for a certificate loaded from a file or string.
 

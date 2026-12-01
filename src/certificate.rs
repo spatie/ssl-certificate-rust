@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, fs, net::IpAddr, path::Path};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use md5::Md5;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -11,7 +11,9 @@ use x509_parser::{
     extensions::GeneralName, parse_x509_certificate, prelude::X509Name, public_key::PublicKey,
 };
 
-use crate::{Downloader, Error, Url};
+use crate::{Downloader, Error};
+
+mod domains;
 
 /// An X.509 extension, including its original DER value.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -73,8 +75,8 @@ pub struct CertificateProperties {
 /// Loading a file does not verify trust. [`Self::is_valid`] checks dates and
 /// optional domain coverage only. Downloads verify the chain and peer name
 /// unless explicitly disabled on [`Downloader`].
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "CertificateProperties", into = "CertificateProperties")]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(try_from = "CertificateProperties")]
 pub struct SslCertificate {
     der: Vec<u8>,
     fields: CertificateFields,
@@ -395,23 +397,6 @@ impl SslCertificate {
         &self.additional_domains
     }
 
-    /// Returns unique alternative names followed by the subject common name.
-    #[must_use]
-    pub fn domains(&self) -> Vec<String> {
-        let mut domains = Vec::new();
-        for domain in self
-            .additional_domains
-            .iter()
-            .map(String::as_str)
-            .chain([self.domain()])
-        {
-            if !domain.is_empty() && !domains.iter().any(|d| d == domain) {
-                domains.push(domain.to_owned());
-            }
-        }
-        domains
-    }
-
     /// Returns the public key algorithm name, or `Unknown`.
     #[must_use]
     pub fn public_key_algorithm(&self) -> &str {
@@ -488,53 +473,7 @@ impl SslCertificate {
         (self.expiration_date() - now).whole_days()
     }
 
-    /// Checks URL or IP coverage, including single-label wildcard domains.
-    ///
-    /// This is a metadata query, not TLS name verification. It includes the
-    /// common name even when SANs exist; the TLS downloader follows WebPKI rules.
-    /// Malformed URLs return false.
-    #[must_use]
-    pub fn applies_to_url(&self, input: &str) -> bool {
-        let host = match input.parse::<IpAddr>() {
-            Ok(ip) => ip.to_string(),
-            Err(_) => match Url::new(input) {
-                Ok(url) => url.host_name().to_owned(),
-                Err(_) => return false,
-            },
-        };
-        self.domains().iter().any(|domain| {
-            let domain = domain.to_ascii_lowercase();
-            let domain = domain.strip_prefix("ip address:").unwrap_or(&domain);
-            if let Ok(ip) = domain.parse::<IpAddr>() {
-                return host.parse::<IpAddr>().is_ok_and(|host| host == ip);
-            }
-            if domain.contains(':') || domain.contains('@') {
-                return false;
-            }
-            if host == domain {
-                return true;
-            }
-            domain.strip_prefix("*.").is_some_and(|suffix| {
-                host.strip_suffix(suffix).is_some_and(|prefix| {
-                    prefix.ends_with('.')
-                        && prefix.len() > 1
-                        && !prefix[..prefix.len() - 1].contains('.')
-                })
-            })
-        })
-    }
-
-    /// Checks literal domain membership, also accepting subdomains of an entry.
-    ///
-    /// Unlike [`Self::applies_to_url`], this preserves case and treats `*` literally.
-    #[must_use]
-    pub fn contains_domain(&self, domain: &str) -> bool {
-        self.domains()
-            .iter()
-            .any(|entry| domain == entry || domain.ends_with(&format!(".{entry}")))
-    }
-
-    /// Compares the issuer and subject common names, as in the PHP package.
+    /// Compares the issuer and subject common names.
     ///
     /// This is a heuristic, not cryptographic signature or trust verification.
     #[must_use]
@@ -587,6 +526,15 @@ impl From<SslCertificate> for CertificateProperties {
             der: certificate.der,
             remote_address: certificate.remote_address,
         }
+    }
+}
+
+impl Serialize for SslCertificate {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut properties = serializer.serialize_struct("CertificateProperties", 2)?;
+        properties.serialize_field("der", &self.der)?;
+        properties.serialize_field("remote_address", &self.remote_address)?;
+        properties.end()
     }
 }
 

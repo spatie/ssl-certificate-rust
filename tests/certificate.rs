@@ -276,6 +276,10 @@ fn properties_and_serde_round_trip_without_trusting_derived_fields() {
     let restored = SslCertificate::create_from_array(properties).unwrap();
     let encoded = serde_json::to_string(&restored).unwrap();
     assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&encoded).unwrap(),
+        serde_json::to_value(restored.to_array()).unwrap()
+    );
+    assert_eq!(
         serde_json::from_str::<SslCertificate>(&encoded).unwrap(),
         restored
     );

@@ -22,7 +22,7 @@ rustls-native-certs = "0.8.5"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"
-sha2 = "0.11.2"
+sha2 = "0.11.3"
 socket2 = { version = "0.6.5", features = ["all"] }
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["serde"] }
@@ -37,6 +37,12 @@ tempfile = "3.27.0"
 unsafe_code = "forbid"
 missing_docs = "deny"
 missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+return_self_not_must_use = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
 
 [profile.release]
 lto = "thin"
