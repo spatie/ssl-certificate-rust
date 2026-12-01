@@ -259,7 +259,7 @@ certificate.is_valid(Some("laravel.com")); // returns false
 # }
 ```
 
-This is a metadata check, not a check of the certificate's chain of trust. Downloads verify trust separately. `applies_to_url()` checks domain coverage without checking dates. It accepts URLs, bare host names and IP addresses. It checks the primary domain as well as alternative names. rustls uses stricter WebPKI rules for the actual TLS handshake.
+This is a metadata check, not a check of the certificate's chain of trust. Downloads verify trust separately. `applies_to_url()` checks domain coverage without checking dates. It accepts URLs, bare host names and IP addresses. It checks the primary domain as well as alternative names. IP addresses require a literal address match: a DNS wildcard such as `*.0.0.1` does not cover `127.0.0.1`. rustls uses stricter WebPKI rules for the actual TLS handshake.
 
 ### Determining if the certificate is still valid until a given date
 
