@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-ssl-certificate` will be documented in this file.
 
+## 1.1.2 - 2026-12-01
+
+- Reject DNS wildcard matches for IP addresses in certificate metadata coverage checks.
+- Avoid cloning certificate data during serialization and allocating domain lists for coverage checks.
+
 ## 1.1.1 - 2026-11-30
 
 - Update dependencies to their latest stable versions.

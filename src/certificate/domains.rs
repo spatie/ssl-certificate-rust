@@ -29,6 +29,7 @@ impl SslCertificate {
     ///
     /// This is a metadata query, not TLS name verification. It includes the
     /// common name even when SANs exist; the TLS downloader follows WebPKI rules.
+    /// IP addresses require a literal address match, never a DNS wildcard.
     /// Malformed URLs return false.
     #[must_use]
     pub fn applies_to_url(&self, input: &str) -> bool {
@@ -39,13 +40,14 @@ impl SslCertificate {
                 Err(_) => return false,
             },
         };
+        let host_ip = host.parse::<IpAddr>().ok();
         self.domain_names().any(|domain| {
             let domain = domain.to_ascii_lowercase();
             let domain = domain.strip_prefix("ip address:").unwrap_or(&domain);
             if let Ok(ip) = domain.parse::<IpAddr>() {
-                return host.parse::<IpAddr>().is_ok_and(|host| host == ip);
+                return host_ip == Some(ip);
             }
-            if domain.contains(':') || domain.contains('@') {
+            if host_ip.is_some() || domain.contains(':') || domain.contains('@') {
                 return false;
             }
             if host == domain {

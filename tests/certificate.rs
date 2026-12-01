@@ -197,6 +197,17 @@ fn hostname_matching_limits_wildcards_and_keeps_ip_addresses_typed() {
 }
 
 #[test]
+fn wildcard_dns_names_do_not_cover_ip_addresses() {
+    let params = CertificateParams::new(vec!["*.0.0.1".into(), "*.example.com".into()]).unwrap();
+    let key = KeyPair::generate().unwrap();
+    let certificate = SslCertificate::from_der(params.self_signed(&key).unwrap().der()).unwrap();
+
+    assert!(certificate.applies_to_url("www.example.com"));
+    assert!(!certificate.applies_to_url("127.0.0.1"));
+    assert!(!certificate.applies_to_url("https://127.0.0.1:8443/path"));
+}
+
+#[test]
 fn missing_names_are_empty_and_domains_are_unique() {
     let mut params = CertificateParams::new(vec!["spatie.be".into(), "spatie.be".into()]).unwrap();
     params.distinguished_name = rcgen::DistinguishedName::new();
