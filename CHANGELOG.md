@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-ssl-certificate` will be documented in this file.
 
+## 1.1.4 - 2026-12-14
+
+- Update rustls to 0.23.48 and replace its deprecated ring provider with aws-lc-rs.
+- Keep TLS 1.2 and TLS 1.3 certificate downloads and independent trust and hostname checks.
+
 ## 1.1.2 - 2026-12-01
 
 - Reject DNS wildcard matches for IP addresses in certificate metadata coverage checks.
