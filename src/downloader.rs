@@ -13,7 +13,7 @@ use rustls::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
         verify_server_cert_signed_by_trust_anchor, verify_server_name,
     },
-    crypto::{ring, verify_tls12_signature, verify_tls13_signature},
+    crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature},
     pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject},
     server::ParsedCertificate,
 };
@@ -313,7 +313,7 @@ impl Downloader {
                 return Err(Error::NoTrustedRoots("empty CA trust store".to_owned()));
             }
         }
-        let provider = Arc::new(ring::default_provider());
+        let provider = Arc::new(aws_lc_rs::default_provider());
         let builder =
             ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions()?;
         let mut config = if self.verify_peer && self.verify_peer_name {
@@ -389,7 +389,7 @@ impl ServerCertVerifier for SelectiveVerifier {
                 &self.roots,
                 intermediates,
                 now,
-                ring::default_provider()
+                aws_lc_rs::default_provider()
                     .signature_verification_algorithms
                     .all,
             )?;
@@ -410,7 +410,7 @@ impl ServerCertVerifier for SelectiveVerifier {
             message,
             cert,
             dss,
-            &ring::default_provider().signature_verification_algorithms,
+            &aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
@@ -424,12 +424,12 @@ impl ServerCertVerifier for SelectiveVerifier {
             message,
             cert,
             dss,
-            &ring::default_provider().signature_verification_algorithms,
+            &aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        ring::default_provider()
+        aws_lc_rs::default_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }

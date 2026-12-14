@@ -71,13 +71,14 @@ fn server(
     } else {
         &rustls::version::TLS13
     };
-    let config =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_protocol_versions(&[version])
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(chain, PrivatePkcs8KeyDer::from(key.serialize_der()).into())
-            .unwrap();
+    let config = ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_protocol_versions(&[version])
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(chain, PrivatePkcs8KeyDer::from(key.serialize_der()).into())
+    .unwrap();
     let listener = TcpListener::bind(if ipv6 { "[::1]:0" } else { "127.0.0.1:0" }).unwrap();
     let address = listener.local_addr().unwrap();
     let handle = thread::spawn(move || {
@@ -148,6 +149,14 @@ fn verifies_a_trusted_chain_and_preserves_sni_ip_and_remote_address() {
         server.handle.join().unwrap().as_deref(),
         Some("spatie.test")
     );
+}
+
+#[test]
+fn verifies_a_trusted_chain_over_tls12() {
+    let server = server(10, -1, false, false, true);
+    let result = downloader(&server).for_host("spatie.test");
+    server.handle.join().unwrap();
+    assert_eq!(result.unwrap().as_der(), server.leaf);
 }
 
 #[test]
@@ -427,6 +436,20 @@ fn explicit_opt_out_can_download_an_expired_certificate_over_tls12() {
     )
     .unwrap();
     server.handle.join().unwrap();
+    assert_eq!(certificate.as_der(), server.leaf);
+    assert!(certificate.is_expired());
+}
+
+#[test]
+fn explicit_opt_out_can_download_an_expired_certificate_over_tls13() {
+    let server = server(-1, -10, false, false, false);
+    let result = Downloader::download_certificate_from_url(
+        &server.address.to_string(),
+        Duration::from_secs(3),
+        false,
+    );
+    server.handle.join().unwrap();
+    let certificate = result.unwrap();
     assert_eq!(certificate.as_der(), server.leaf);
     assert!(certificate.is_expired());
 }
